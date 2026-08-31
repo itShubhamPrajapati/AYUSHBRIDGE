@@ -173,7 +173,7 @@ INSERT INTO role_skills (role_id, skill_id, importance, is_mandatory, minimum_le
 ON CONFLICT (role_id, skill_id) DO NOTHING;
 
 -- ------------------------------------------------------------------------------
--- 5. REFERENCE DEMO INSTITUTION & DEPARTMENTS
+-- 5. REFERENCE DEMO INSTITUTIONS & DEPARTMENTS
 -- ------------------------------------------------------------------------------
 
 INSERT INTO institutions (id, name, short_name, type, location, website_url, is_verified) VALUES
@@ -185,6 +185,42 @@ INSERT INTO institutions (id, name, short_name, type, location, website_url, is_
     'Sarita Vihar, New Delhi, India',
     'https://aiia.gov.in',
     TRUE
+  ),
+  (
+    '44444444-0000-0000-0000-000000000002',
+    'Morarji Desai National Institute of Yoga',
+    'MDNIY',
+    'yoga_institute',
+    'Ashoka Road, New Delhi, India',
+    'https://yogamdniy.nic.in',
+    TRUE
+  ),
+  (
+    '44444444-0000-0000-0000-000000000003',
+    'National Institute of Unani Medicine',
+    'NIUM',
+    'unani_college',
+    'Magadi Main Road, Bengaluru, Karnataka',
+    'https://nium.in',
+    TRUE
+  ),
+  (
+    '44444444-0000-0000-0000-000000000004',
+    'National Institute of Siddha',
+    'NIS',
+    'siddha_college',
+    'Tambaram Sanatorium, Chennai, Tamil Nadu',
+    'https://nischennai.org',
+    TRUE
+  ),
+  (
+    '44444444-0000-0000-0000-000000000005',
+    'National Institute of Homoeopathy',
+    'NIH',
+    'homoeopathy_college',
+    'Salt Lake, Kolkata, West Bengal',
+    'https://nih.nic.in',
+    TRUE
   )
 ON CONFLICT (id) DO NOTHING;
 
@@ -192,5 +228,9 @@ INSERT INTO departments (id, institution_id, name, code) VALUES
   ('55555555-0000-0000-0000-000000000001', '44444444-0000-0000-0000-000000000001', 'Kayachikitsa (Internal Medicine)', 'AIIA-KC'),
   ('55555555-0000-0000-0000-000000000002', '44444444-0000-0000-0000-000000000001', 'Dravyaguna (Pharmacology)', 'AIIA-DG'),
   ('55555555-0000-0000-0000-000000000003', '44444444-0000-0000-0000-000000000001', 'Panchakarma (Detoxification Therapy)', 'AIIA-PK'),
-  ('55555555-0000-0000-0000-000000000004', '44444444-0000-0000-0000-000000000001', 'Samhita & Siddhanta (Fundamental Principles)', 'AIIA-SS')
+  ('55555555-0000-0000-0000-000000000004', '44444444-0000-0000-0000-000000000001', 'Samhita & Siddhanta (Fundamental Principles)', 'AIIA-SS'),
+  ('55555555-0000-0000-0000-000000000005', '44444444-0000-0000-0000-000000000002', 'Yoga Therapy & Applied Research', 'MDNIY-YT'),
+  ('55555555-0000-0000-0000-000000000006', '44444444-0000-0000-0000-000000000003', 'Ilmul Advia (Unani Pharmacology)', 'NIUM-IA'),
+  ('55555555-0000-0000-0000-000000000007', '44444444-0000-0000-0000-000000000004', 'Maruthuvam (Siddha Medicine)', 'NIS-MM'),
+  ('55555555-0000-0000-0000-000000000008', '44444444-0000-0000-0000-000000000005', 'Materia Medica & Therapeutics', 'NIH-MM')
 ON CONFLICT (id) DO NOTHING;

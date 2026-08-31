@@ -25,8 +25,8 @@ export const onboardingSchema = z.object({
   fullName: z.string().trim().min(2, "Full name must be at least 2 characters"),
   phone: z.string().trim().optional().or(z.literal("")),
   bio: z.string().trim().max(500, "Bio cannot exceed 500 characters").optional().or(z.literal("")),
-  institutionId: z.string().uuid("Please select an institution").optional().or(z.literal("")),
-  departmentId: z.string().uuid("Please select a department").optional().or(z.literal("")),
+  institutionId: z.string().uuid("Please select a valid institution").optional().or(z.literal("")).or(z.literal("none")),
+  departmentId: z.string().uuid("Please select a valid department").optional().or(z.literal("")).or(z.literal("none")),
   organizationName: z.string().trim().optional().or(z.literal("")),
   designation: z.string().trim().optional().or(z.literal("")),
 });

@@ -154,19 +154,53 @@ export async function completeOnboardingAction(formData: FormData): Promise<Acti
     };
   }
 
+  let validInstitutionId: string | null = null;
+  let validDepartmentId: string | null = null;
+
+  if (
+    parsed.data.institutionId &&
+    parsed.data.institutionId.trim() !== "" &&
+    parsed.data.institutionId !== "none"
+  ) {
+    const { data: inst } = await supabase
+      .from("institutions")
+      .select("id")
+      .eq("id", parsed.data.institutionId)
+      .maybeSingle();
+
+    if (inst) {
+      validInstitutionId = inst.id;
+    }
+  }
+
+  if (
+    parsed.data.departmentId &&
+    parsed.data.departmentId.trim() !== "" &&
+    parsed.data.departmentId !== "none"
+  ) {
+    let deptQuery = supabase
+      .from("departments")
+      .select("id, institution_id")
+      .eq("id", parsed.data.departmentId);
+
+    if (validInstitutionId) {
+      deptQuery = deptQuery.eq("institution_id", validInstitutionId);
+    }
+
+    const { data: dept } = await deptQuery.maybeSingle();
+    if (dept) {
+      validDepartmentId = dept.id;
+    }
+  }
+
   const updatePayload: Record<string, unknown> = {
     full_name: parsed.data.fullName,
     phone: parsed.data.phone || null,
     bio: parsed.data.bio || null,
+    institution_id: validInstitutionId,
+    department_id: validDepartmentId,
     updated_at: new Date().toISOString(),
   };
-
-  if (parsed.data.institutionId && parsed.data.institutionId.length > 0) {
-    updatePayload["institution_id"] = parsed.data.institutionId;
-  }
-  if (parsed.data.departmentId && parsed.data.departmentId.length > 0) {
-    updatePayload["department_id"] = parsed.data.departmentId;
-  }
 
   const { error } = await supabase
     .from("profiles")

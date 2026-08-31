@@ -12,14 +12,50 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/com
 import { completeOnboardingAction } from "@/lib/auth/actions";
 import type { Profile } from "@/types/domain";
 
-interface OnboardingFormProps {
-  profile: Profile | null;
+export interface OnboardingInstitution {
+  id: string;
+  name: string;
+  short_name?: string | null;
+  location?: string | null;
 }
 
-export function OnboardingForm({ profile }: OnboardingFormProps) {
+export interface OnboardingDepartment {
+  id: string;
+  institution_id: string;
+  name: string;
+  code?: string | null;
+}
+
+interface OnboardingFormProps {
+  profile: Profile | null;
+  institutions?: OnboardingInstitution[];
+  departments?: OnboardingDepartment[];
+}
+
+export function OnboardingForm({
+  profile,
+  institutions = [],
+  departments = [],
+}: OnboardingFormProps) {
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [success, setSuccess] = React.useState(false);
+
+  // Initial selected institution ID (if present in list, otherwise default to first or 'none')
+  const initialInstId = React.useMemo(() => {
+    if (profile?.institution_id && institutions.some((i) => i.id === profile.institution_id)) {
+      return profile.institution_id;
+    }
+    return institutions[0]?.id || "none";
+  }, [profile?.institution_id, institutions]);
+
+  const [selectedInstId, setSelectedInstId] = React.useState<string>(initialInstId);
+
+  // Filter departments based on selected institution
+  const availableDepartments = React.useMemo(() => {
+    if (selectedInstId === "none") return [];
+    return departments.filter((d) => d.institution_id === selectedInstId);
+  }, [departments, selectedInstId]);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -109,12 +145,16 @@ export function OnboardingForm({ profile }: OnboardingFormProps) {
                 <Select
                   id="institutionId"
                   name="institutionId"
-                  defaultValue={profile?.institution_id || "44444444-0000-0000-0000-000000000001"}
+                  value={selectedInstId}
+                  onChange={(e) => setSelectedInstId(e.target.value)}
                   disabled={loading}
                 >
-                  <option value="44444444-0000-0000-0000-000000000001">All India Institute of Ayurveda (AIIA)</option>
-                  <option value="44444444-0000-0000-0000-000000000002">National Institute of Ayurveda (NIA Jaipur)</option>
-                  <option value="44444444-0000-0000-0000-000000000003">Institute of Teaching and Research in Ayurveda (ITRA Jamnagar)</option>
+                  <option value="none">-- Independent / Not Affiliated --</option>
+                  {institutions.map((inst) => (
+                    <option key={inst.id} value={inst.id}>
+                      {inst.name} {inst.short_name ? `(${inst.short_name})` : ""}
+                    </option>
+                  ))}
                 </Select>
               </div>
             </div>
@@ -124,13 +164,19 @@ export function OnboardingForm({ profile }: OnboardingFormProps) {
               <Select
                 id="departmentId"
                 name="departmentId"
-                defaultValue={profile?.department_id || "55555555-0000-0000-0000-000000000001"}
-                disabled={loading}
+                defaultValue={profile?.department_id || "none"}
+                disabled={loading || availableDepartments.length === 0}
               >
-                <option value="55555555-0000-0000-0000-000000000001">Kayachikitsa (Internal Medicine)</option>
-                <option value="55555555-0000-0000-0000-000000000002">Dravyaguna (Pharmacology & Medicinal Plants)</option>
-                <option value="55555555-0000-0000-0000-000000000003">Panchakarma (Detoxification & Rejuvenation)</option>
-                <option value="55555555-0000-0000-0000-000000000004">Samhita & Siddhanta (Fundamental Principles)</option>
+                <option value="none">
+                  {availableDepartments.length > 0
+                    ? "-- Select Department --"
+                    : "-- General / Default Department --"}
+                </option>
+                {availableDepartments.map((dept) => (
+                  <option key={dept.id} value={dept.id}>
+                    {dept.name} {dept.code ? `(${dept.code})` : ""}
+                  </option>
+                ))}
               </Select>
             </div>
 

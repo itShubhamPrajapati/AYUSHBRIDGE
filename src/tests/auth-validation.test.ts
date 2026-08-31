@@ -88,6 +88,18 @@ describe("Auth & Onboarding Validation Schemas", () => {
       expect(res.success).toBe(true);
     });
 
+    it("validates onboarding with 'none' or empty institutionId for independent scholars", () => {
+      const independent = {
+        fullName: "Dr. Priya Patel",
+        phone: "+91 9876543210",
+        bio: "Independent holistic practitioner.",
+        institutionId: "none",
+        departmentId: "none",
+      };
+      const res = onboardingSchema.safeParse(independent);
+      expect(res.success).toBe(true);
+    });
+
     it("rejects bio exceeding 500 characters", () => {
       const longBio = "A".repeat(501);
       const res = onboardingSchema.safeParse({
