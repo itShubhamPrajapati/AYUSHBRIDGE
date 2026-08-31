@@ -12,6 +12,7 @@ import {
   isValidApplicationTransition,
 } from "@/lib/validation/application";
 import { getOpportunityDetailAction } from "@/lib/opportunity/actions";
+import { isDemoApplyOverrideEligible } from "@/lib/config/demo-mode";
 import {
   getStoreApplicationsByStudent,
   getStoreApplicationById,
@@ -155,9 +156,10 @@ export async function initiateApplicationAction(opportunityId: string): Promise<
     }
 
     const { opportunity, match } = oppDetailRes;
+    const isDemoOverride = isDemoApplyOverrideEligible(opportunity);
 
-    // Hard Gate: Application readiness MUST be true
-    if (!match.applicationReady) {
+    // Hard Gate: Application readiness MUST be true UNLESS authorized demo opportunity override applies
+    if (!match.applicationReady && !isDemoOverride) {
       return {
         success: false,
         error: `[APPLICATION_GATE_LOCKED]: Direct Apply requires 100% prerequisite application readiness. Current match is ${match.matchScore}%. Reasons: ${match.blockers.join("; ")}`,

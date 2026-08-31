@@ -2,7 +2,7 @@ import {
   MAX_RESUME_CHUNK_CHARS,
   MAX_RESUME_AI_CHUNKS,
 } from "./config";
-import type { ResumeAnalysisResult, ResumeCandidateSkill } from "./schemas/resume";
+import type { RawAIResumeAnalysisResult, ResumeCandidateSkill } from "./schemas/resume";
 import type { SkillLevel } from "@/types/domain";
 
 export interface ResumeSection {
@@ -264,8 +264,8 @@ function splitTextIntoBlocks(text: string, maxBlockSize: number): string[] {
  * Deduplicates skills, keeps highest confidence & proficiency, combines evidence, and preserves all unique roles/projects.
  */
 export function mergeResumeAnalysisResults(
-  results: ResumeAnalysisResult[]
-): ResumeAnalysisResult {
+  results: RawAIResumeAnalysisResult[]
+): RawAIResumeAnalysisResult {
   if (results.length === 0) {
     return {
       candidate_skills: [],

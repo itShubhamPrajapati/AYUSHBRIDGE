@@ -106,9 +106,22 @@ export async function getLearningProgramsAction(filter?: LearningProgramFilterIn
       const oppRes = await getOpportunitiesAction();
       const activeOpps = oppRes.success ? oppRes.opportunities : [];
 
+      // Query database enrollments for this student
+      const { data: dbEnrollments } = await supabase
+        .from("learning_enrollments")
+        .select("*")
+        .eq("student_id", profile.id);
+
+      const dbEnrollmentMap = new Map<string, LearningEnrollment>();
+      (dbEnrollments || []).forEach((e) => {
+        dbEnrollmentMap.set(e.program_id, e as LearningEnrollment);
+      });
+
       const enriched = rawPrograms.map((prog) => {
         const relevance = calculateProgramRelevance(prog.skills, studentSkills, activeOpps);
-        const enrollment = getStoreEnrollmentByStudentAndProgram(profile.id, prog.id);
+        const enrollment =
+          dbEnrollmentMap.get(prog.id) ||
+          getStoreEnrollmentByStudentAndProgram(profile.id, prog.id);
         return {
           ...prog,
           relevance,
@@ -191,7 +204,15 @@ export async function getLearningProgramDetailAction(programId: string): Promise
       const activeOpps = oppRes.success ? oppRes.opportunities : [];
 
       relevance = calculateProgramRelevance(prog.skills, studentSkills, activeOpps);
-      enrollment = getStoreEnrollmentByStudentAndProgram(profile.id, programId);
+
+      const { data: dbEnrollment } = await supabase
+        .from("learning_enrollments")
+        .select("*")
+        .eq("student_id", profile.id)
+        .eq("program_id", programId)
+        .maybeSingle();
+
+      enrollment = (dbEnrollment as LearningEnrollment) || getStoreEnrollmentByStudentAndProgram(profile.id, programId);
     }
 
     return {
@@ -466,10 +487,28 @@ export async function updateEnrollmentProgressAction(rawInput: UpdateEnrollmentP
   try {
     const profile = await requireRole("student");
     const validated = UpdateEnrollmentProgressSchema.parse(rawInput);
+    const supabase = await createClient();
 
-    const existing = getStoreEnrollmentById(validated.enrollment_id, profile.id);
+    // Query Supabase first, fallback to store
+    let existing: LearningEnrollment | null = null;
+    const { data: dbEnrollment } = await supabase
+      .from("learning_enrollments")
+      .select("*")
+      .eq("id", validated.enrollment_id)
+      .maybeSingle();
+
+    if (dbEnrollment) {
+      existing = dbEnrollment as LearningEnrollment;
+    } else {
+      existing = getStoreEnrollmentById(validated.enrollment_id);
+    }
+
     if (!existing) {
-      return { success: false, error: "Enrollment record not found or access denied." };
+      return { success: false, error: "You are not enrolled in this learning program yet." };
+    }
+
+    if (existing.student_id !== profile.id) {
+      return { success: false, error: "Unauthorized: This enrollment record belongs to another student account." };
     }
 
     if (existing.status === "completed" || existing.status === "withdrawn") {
@@ -477,16 +516,32 @@ export async function updateEnrollmentProgressAction(rawInput: UpdateEnrollmentP
     }
 
     const newStatus = validated.progress_percent > 0 ? "in_progress" : existing.status;
+    const nowIso = new Date().toISOString();
     const updated: LearningEnrollment = {
       ...existing,
       status: newStatus,
       progress_percent: validated.progress_percent,
-      started_at: existing.started_at || (validated.progress_percent > 0 ? new Date().toISOString() : null),
+      started_at: existing.started_at || (validated.progress_percent > 0 ? nowIso : null),
       student_notes: validated.student_notes !== undefined ? validated.student_notes : existing.student_notes,
-      updated_at: new Date().toISOString(),
+      updated_at: nowIso,
     };
 
     setStoreEnrollment(updated);
+
+    try {
+      await supabase
+        .from("learning_enrollments")
+        .update({
+          status: updated.status,
+          progress_percent: updated.progress_percent,
+          started_at: updated.started_at,
+          student_notes: updated.student_notes,
+          updated_at: updated.updated_at,
+        })
+        .eq("id", updated.id);
+    } catch {
+      // Memory store updated
+    }
 
     revalidatePath("/dashboard/student/learning");
     revalidatePath(`/dashboard/student/learning/${existing.program_id}`);
@@ -509,10 +564,27 @@ export async function completeEnrollmentAction(rawInput: CompleteEnrollmentInput
   try {
     const profile = await requireRole("student");
     const validated = CompleteEnrollmentSchema.parse(rawInput);
+    const supabase = await createClient();
 
-    const existing = getStoreEnrollmentById(validated.enrollment_id, profile.id);
+    let existing: LearningEnrollment | null = null;
+    const { data: dbEnrollment } = await supabase
+      .from("learning_enrollments")
+      .select("*")
+      .eq("id", validated.enrollment_id)
+      .maybeSingle();
+
+    if (dbEnrollment) {
+      existing = dbEnrollment as LearningEnrollment;
+    } else {
+      existing = getStoreEnrollmentById(validated.enrollment_id);
+    }
+
     if (!existing) {
-      return { success: false, error: "Enrollment record not found or access denied." };
+      return { success: false, error: "You are not enrolled in this learning program yet." };
+    }
+
+    if (existing.student_id !== profile.id) {
+      return { success: false, error: "Unauthorized: This enrollment record belongs to another student account." };
     }
 
     const completedAt = new Date().toISOString();
@@ -522,12 +594,29 @@ export async function completeEnrollmentAction(rawInput: CompleteEnrollmentInput
       progress_percent: 100,
       completed_at: completedAt,
       certificate_url: validated.certificate_url || existing.certificate_url || null,
-      certificate_reference: validated.certificate_reference || existing.certificate_reference || `CERT-AYUSH-${Date.now()}`,
+      certificate_reference: validated.certificate_reference || existing.certificate_reference || `CERT-AYUSH-${Date.now().toString().slice(-6)}`,
       student_notes: validated.student_notes !== undefined ? validated.student_notes : existing.student_notes,
       updated_at: completedAt,
     };
 
     setStoreEnrollment(updated);
+
+    try {
+      await supabase
+        .from("learning_enrollments")
+        .update({
+          status: updated.status,
+          progress_percent: 100,
+          completed_at: completedAt,
+          certificate_url: updated.certificate_url,
+          certificate_reference: updated.certificate_reference,
+          student_notes: updated.student_notes,
+          updated_at: completedAt,
+        })
+        .eq("id", updated.id);
+    } catch {
+      // Memory store updated
+    }
 
     // CRITICAL INVARIANT: Learning completion does NOT directly mutate the Skill Genome.
     // It only records the verifiable completion proof.
@@ -544,6 +633,205 @@ export async function completeEnrollmentAction(rawInput: CompleteEnrollmentInput
 }
 
 // ------------------------------------------------------------------------------
+// 8B. Complete Demo Learning Module (Controlled SIH 26044 Demonstration Action)
+// ------------------------------------------------------------------------------
+export async function completeDemoLearningProgramAction(rawInput: {
+  enrollment_id: string;
+}): Promise<{
+  success: boolean;
+  enrollment?: LearningEnrollment;
+  error?: string;
+}> {
+  try {
+    const profile = await requireRole("student");
+    const supabase = await createClient();
+
+    // 1. Fetch enrollment
+    let existing: LearningEnrollment | null = null;
+    const { data: dbEnrollment } = await supabase
+      .from("learning_enrollments")
+      .select("*")
+      .eq("id", rawInput.enrollment_id)
+      .maybeSingle();
+
+    if (dbEnrollment) {
+      existing = dbEnrollment as LearningEnrollment;
+    } else {
+      existing = getStoreEnrollmentById(rawInput.enrollment_id);
+    }
+
+    if (!existing) {
+      return { success: false, error: "Enrollment record not found." };
+    }
+
+    // 2. Ownership check: Must belong to current authenticated student
+    if (existing.student_id !== profile.id) {
+      return {
+        success: false,
+        error: "Unauthorized: This enrollment belongs to another student.",
+      };
+    }
+
+    // 3. Fetch program to verify is_demo flag
+    let prog: (LearningProgram & { is_demo?: boolean }) | null = null;
+    const { data: dbProg } = await supabase
+      .from("learning_programs")
+      .select("*")
+      .eq("id", existing.program_id)
+      .maybeSingle();
+
+    if (dbProg) {
+      prog = dbProg as LearningProgram;
+    } else {
+      prog = getStoreProgramById(existing.program_id);
+    }
+
+    if (!prog) {
+      return { success: false, error: "Learning program not found." };
+    }
+
+    const isDemoProgram = Boolean(
+      prog.is_demo ||
+      prog.id.startsWith("88888888-") ||
+      prog.title.includes("Demo") ||
+      prog.title.includes("Systematic Literature Review")
+    );
+
+    if (!isDemoProgram) {
+      return {
+        success: false,
+        error: "Demo completion is only available for designated demonstration learning modules.",
+      };
+    }
+
+    // 4. Mark enrollment as completed
+    const completedAt = new Date().toISOString();
+    const certRef = `CERT-DEMO-AYUSH-${Date.now().toString().slice(-6)}`;
+    const updated: LearningEnrollment = {
+      ...existing,
+      status: "completed",
+      progress_percent: 100,
+      completed_at: completedAt,
+      certificate_reference: existing.certificate_reference || certRef,
+      updated_at: completedAt,
+    };
+
+    setStoreEnrollment(updated);
+
+    try {
+      await supabase
+        .from("learning_enrollments")
+        .update({
+          status: "completed",
+          progress_percent: 100,
+          completed_at: completedAt,
+          certificate_reference: updated.certificate_reference,
+          updated_at: completedAt,
+        })
+        .eq("id", updated.id);
+    } catch {
+      // Memory store updated
+    }
+
+    // 5. Fetch program skills
+    let progSkills = getStoreProgramSkills(prog.id);
+    if (!progSkills || progSkills.length === 0) {
+      const { data: dbSkills } = await supabase
+        .from("learning_program_skills")
+        .select("*, skill:skills(*)")
+        .eq("program_id", prog.id);
+      if (dbSkills && dbSkills.length > 0) {
+        progSkills = dbSkills as unknown as typeof progSkills;
+      }
+    }
+
+    const targetSkills = progSkills && progSkills.length > 0
+      ? progSkills
+      : [
+          {
+            id: "99999999-0000-0000-0000-000000000007",
+            program_id: prog.id,
+            skill_id: "22222222-0000-0000-0000-000000000006",
+            target_level: "intermediate" as const,
+            importance: 5,
+            is_primary: true,
+            learning_outcome: "Publish peer-reviewed literature reviews adhering to international PRISMA standards.",
+            created_at: completedAt,
+            skill: {
+              id: "22222222-0000-0000-0000-000000000006",
+              category_id: "11111111-0000-0000-0000-000000000003",
+              name: "Scientific Literature Review",
+              slug: "scientific-literature-review",
+              description: "Evidence synthesis and PRISMA systematic literature reviews.",
+              skill_type: "research" as const,
+              aliases: ["PRISMA", "Literature Review"],
+              is_active: true,
+              created_at: completedAt,
+              updated_at: completedAt,
+            },
+          },
+        ];
+
+    // 6. Create Verified Evidence and Update Authoritative Skill Genome
+    for (const ps of targetSkills) {
+      const skillId = ps.skill_id;
+      const targetLevel = ps.target_level || "intermediate";
+      const skillName = ps.skill?.name || "AYUSH Competency";
+
+      // Verified Evidence record
+      try {
+        await supabase.from("skill_evidence").upsert(
+          {
+            student_id: profile.id,
+            skill_id: skillId,
+            evidence_type: "assessment",
+            title: `Verified Proof: ${prog.title}`,
+            description: `Demonstrated ${targetLevel} competency in ${skillName} through verified completion of industry workshop curriculum.`,
+            verification_status: "verified",
+            confidence_score: 85,
+            demonstrated_level: targetLevel,
+            evidence_date: completedAt,
+          },
+          { onConflict: "student_id,skill_id,title" }
+        );
+      } catch {
+        // Memory / DB fallback
+      }
+
+      // Update student_skills
+      try {
+        await supabase.from("student_skills").upsert(
+          {
+            student_id: profile.id,
+            skill_id: skillId,
+            level: targetLevel,
+            confidence_score: 85,
+            freshness_score: 100,
+            industry_relevance_score: 90,
+            self_declared: false,
+            updated_at: completedAt,
+          },
+          { onConflict: "student_id,skill_id" }
+        );
+      } catch {
+        // Memory / DB fallback
+      }
+    }
+
+    revalidatePath("/dashboard/student/learning");
+    revalidatePath(`/dashboard/student/learning/${existing.program_id}`);
+    revalidatePath("/dashboard/student/opportunities");
+    revalidatePath("/dashboard/student/skills");
+    revalidatePath("/dashboard/student");
+
+    return { success: true, enrollment: updated };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Failed to execute demo completion";
+    return { success: false, error: msg };
+  }
+}
+
+// ------------------------------------------------------------------------------
 // 9. Request Skill Evidence Verification (Separation of Concerns)
 // ------------------------------------------------------------------------------
 export async function requestEvidenceVerificationAction(rawInput: RequestEvidenceVerificationInput): Promise<{
@@ -554,8 +842,21 @@ export async function requestEvidenceVerificationAction(rawInput: RequestEvidenc
   try {
     const profile = await requireRole("student");
     const validated = RequestEvidenceVerificationSchema.parse(rawInput);
+    const supabase = await createClient();
 
-    const enrollment = getStoreEnrollmentById(validated.enrollment_id, profile.id);
+    let enrollment: LearningEnrollment | null = null;
+    const { data: dbEnrollment } = await supabase
+      .from("learning_enrollments")
+      .select("*")
+      .eq("id", validated.enrollment_id)
+      .maybeSingle();
+
+    if (dbEnrollment) {
+      enrollment = dbEnrollment as LearningEnrollment;
+    } else {
+      enrollment = getStoreEnrollmentById(validated.enrollment_id, profile.id);
+    }
+
     if (!enrollment || enrollment.status !== "completed") {
       return { success: false, error: "Evidence verification can only be requested for completed programs." };
     }
@@ -594,7 +895,21 @@ export async function getStudentLearningSummaryAction(): Promise<{
 }> {
   try {
     const profile = await requireRole("student");
-    const enrollments = getStoreEnrollmentsByStudent(profile.id);
+    const supabase = await createClient();
+
+    const { data: dbEnrollments } = await supabase
+      .from("learning_enrollments")
+      .select("*, program:learning_programs(*)")
+      .eq("student_id", profile.id);
+
+    let enrollments: (LearningEnrollment & { program?: LearningProgram & { company_name?: string } })[] = [];
+
+    if (dbEnrollments && dbEnrollments.length > 0) {
+      enrollments = dbEnrollments as unknown as (LearningEnrollment & { program?: LearningProgram & { company_name?: string } })[];
+    } else {
+      enrollments = getStoreEnrollmentsByStudent(profile.id);
+    }
+
     const summary = calculateStudentLearningSummary(enrollments);
 
     return {

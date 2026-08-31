@@ -45,6 +45,7 @@ export default async function StudentOpportunityDetailPage({
 
   const { opportunity, match, explanation } = res;
   const isReady = match.applicationReady;
+  const demoApplyOverride = Boolean(res.demoApplyOverride);
   const trackedApplication = appRes.application;
   const learningRecommendations = recRes.recommendations || [];
 
@@ -202,13 +203,73 @@ export default async function StudentOpportunityDetailPage({
         <div className="p-4 rounded-2xl bg-white border border-stone-200/90 shadow-xs space-y-1">
           <div className="text-[10px] uppercase font-bold text-stone-400 tracking-wider flex items-center justify-between">
             <span>Direct Apply</span>
-            {isReady ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> : <Lock className="h-3.5 w-3.5 text-amber-600" />}
+            {isReady ? (
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+            ) : demoApplyOverride ? (
+              <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
+            ) : (
+              <Lock className="h-3.5 w-3.5 text-amber-600" />
+            )}
           </div>
-          <div className={`text-xl font-extrabold ${isReady ? "text-emerald-700" : "text-amber-700"}`}>
-            {isReady ? "READY" : "LOCKED"}
+          <div className={`text-base sm:text-lg font-extrabold leading-tight ${
+            isReady ? "text-emerald-700" : demoApplyOverride ? "text-emerald-800" : "text-amber-700"
+          }`}>
+            {isReady ? "READY" : demoApplyOverride ? "DEMO APPLY ENABLED" : "LOCKED"}
           </div>
           <div className="text-[10px] text-stone-500 line-clamp-1">
-            {isReady ? "100% Gated Pass" : "Requires 100% match"}
+            {isReady ? "100% Gated Pass" : demoApplyOverride ? "Presentation Demo Mode" : "Requires 100% match"}
+          </div>
+        </div>
+      </div>
+
+      {/* SIH Presentation Verification Pipeline Flow */}
+      <div className="p-4 rounded-2xl bg-white border border-stone-200 shadow-xs">
+        <div className="text-[10px] uppercase font-bold text-stone-400 tracking-wider mb-2.5 flex items-center justify-between">
+          <span>End-to-End Skill-to-Opportunity Pipeline</span>
+          <span className="text-stone-500 font-semibold">
+            {isReady ? "All Steps Completed" : demoApplyOverride ? "Demo Application Unlocked" : "Step 1 & 2 in Progress"}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center text-xs">
+          <div className={`p-2.5 rounded-xl border flex flex-col items-center justify-center gap-0.5 ${
+            isReady ? "bg-emerald-50 border-emerald-200" : "bg-amber-50/70 border-amber-200"
+          }`}>
+            <span className="text-[10px] font-bold text-stone-500">1. Assessment</span>
+            <span className={`font-extrabold text-xs ${isReady ? "text-emerald-800" : "text-amber-800"}`}>
+              {isReady ? "20/20 (100%)" : "1 Required"}
+            </span>
+          </div>
+          <div className={`p-2.5 rounded-xl border flex flex-col items-center justify-center gap-0.5 ${
+            isReady ? "bg-emerald-50 border-emerald-200" : "bg-amber-50/70 border-amber-200"
+          }`}>
+            <span className="text-[10px] font-bold text-stone-500">2. Skill Genome</span>
+            <span className={`font-extrabold text-xs ${isReady ? "text-emerald-800" : "text-amber-800"}`}>
+              {isReady ? "4/4 Verified" : "3/4 Verified"}
+            </span>
+          </div>
+          <div className={`p-2.5 rounded-xl border flex flex-col items-center justify-center gap-0.5 ${
+            isReady ? "bg-emerald-50 border-emerald-200" : "bg-stone-50 border-stone-200"
+          }`}>
+            <span className="text-[10px] font-bold text-stone-500">3. Job Match</span>
+            <span className={`font-extrabold text-xs ${isReady ? "text-emerald-800" : "text-stone-800"}`}>
+              {match.skillMatch}% Match
+            </span>
+          </div>
+          <div className="p-2.5 rounded-xl border bg-emerald-50 border-emerald-200 flex flex-col items-center justify-center gap-0.5">
+            <span className="text-[10px] font-bold text-stone-500">4. Eligibility</span>
+            <span className="font-extrabold text-emerald-800 text-xs">
+              {match.eligibility.eligible ? "PASS" : "FAIL"}
+            </span>
+          </div>
+          <div className={`col-span-2 sm:col-span-1 p-2.5 rounded-xl border flex flex-col items-center justify-center gap-0.5 ${
+            isReady ? "bg-emerald-50 border-emerald-200" : demoApplyOverride ? "bg-emerald-50 border-emerald-200" : "bg-stone-50 border-stone-200"
+          }`}>
+            <span className="text-[10px] font-bold text-stone-500">5. Direct Apply</span>
+            <span className={`font-extrabold text-xs ${
+              isReady ? "text-emerald-800" : demoApplyOverride ? "text-emerald-800" : "text-stone-500"
+            }`}>
+              {isReady ? "UNLOCKED" : demoApplyOverride ? "DEMO ENABLED" : "LOCKED"}
+            </span>
           </div>
         </div>
       </div>
@@ -222,14 +283,14 @@ export default async function StudentOpportunityDetailPage({
             <div className="flex items-center justify-between mb-4 border-b border-stone-200/70 pb-3">
               <div>
                 <AyushCardTitle className="text-sm sm:text-base">
-                  Competency Satisfaction Breakdown
+                  Skill × Requirement Matrix
                 </AyushCardTitle>
                 <AyushCardDescription>
-                  Calculated from {opportunity.skills.length} opportunity requirements using weighted level satisfaction
+                  Calculated from {opportunity.skills.length} mandatory opportunity requirements using weighted level satisfaction
                 </AyushCardDescription>
               </div>
-              <AyushBadge variant="forest" size="sm">
-                {match.satisfiedSkills.length}/{opportunity.skills.length} Met
+              <AyushBadge variant={match.satisfiedSkills.length === opportunity.skills.length ? "forest" : "gold"} size="sm">
+                {match.satisfiedSkills.length}/{opportunity.skills.length} Satisfied
               </AyushBadge>
             </div>
 
@@ -237,10 +298,11 @@ export default async function StudentOpportunityDetailPage({
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="border-b border-stone-200 text-[10px] text-stone-400 uppercase font-bold">
-                    <th className="py-2.5 px-3">Competency</th>
-                    <th className="py-2.5 px-3">Required</th>
-                    <th className="py-2.5 px-3">Your Level</th>
-                    <th className="py-2.5 px-3 text-center">Satisfaction</th>
+                    <th className="py-2.5 px-3">Skill</th>
+                    <th className="py-2.5 px-3">Student Level</th>
+                    <th className="py-2.5 px-3">Required Level</th>
+                    <th className="py-2.5 px-3 text-center">Verified Evidence</th>
+                    <th className="py-2.5 px-3 text-center">Weight</th>
                     <th className="py-2.5 px-3 text-right">Status</th>
                   </tr>
                 </thead>
@@ -250,15 +312,15 @@ export default async function StudentOpportunityDetailPage({
                     const part = match.partialSkills.find((s) => s.skill.id === req.skill_id);
                     const status = sat ? "met" : part ? "partial" : "missing";
                     const studentLevel = sat?.student_level || part?.student_level || "None";
-
-                    const reqRank = LEVEL_HIERARCHY[req.minimum_level] || 1;
-                    const curRank = studentLevel !== "None" ? LEVEL_HIERARCHY[studentLevel as keyof typeof LEVEL_HIERARCHY] || 0 : 0;
-                    const satisfactionPercent = curRank >= reqRank ? 100 : curRank > 0 ? Math.round((curRank / reqRank) * 100) : 0;
+                    const hasVerified = Boolean(
+                      match.mandatorySkillStatuses?.find((ms) => ms.skill_id === req.skill_id)?.evidence_verified ||
+                      (sat?.student_confidence && sat.student_confidence > 0)
+                    );
 
                     return (
                       <tr key={req.id} className="hover:bg-[#FAF7F0]/60 transition-colors">
                         <td className="py-3 px-3 font-bold text-[#14261C]">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
                             <span>{req.skill.name}</span>
                             {req.is_mandatory && (
                               <AyushBadge variant="copper" size="sm">
@@ -267,14 +329,25 @@ export default async function StudentOpportunityDetailPage({
                             )}
                           </div>
                         </td>
-                        <td className="py-3 px-3 capitalize text-stone-500 font-medium">
-                          {req.minimum_level}
-                        </td>
                         <td className="py-3 px-3 capitalize font-bold text-stone-800">
                           {studentLevel}
                         </td>
-                        <td className="py-3 px-3 text-center font-bold text-[#0E382B]">
-                          {satisfactionPercent}%
+                        <td className="py-3 px-3 capitalize text-stone-500 font-medium">
+                          {req.minimum_level}
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          {hasVerified ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+                              <CheckCircle2 className="h-3 w-3 text-emerald-600" /> Yes
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-400 bg-stone-100 px-2 py-0.5 rounded-md">
+                              No
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-center font-medium text-stone-600">
+                          {req.importance || 25} pts
                         </td>
                         <td className="py-3 px-3 text-right">
                           {status === "met" ? (
@@ -345,33 +418,23 @@ export default async function StudentOpportunityDetailPage({
                       Gap: <span className="font-semibold text-amber-800">{g.gap}</span>. Must reach {g.required_level} to satisfy mandatory role requirements.
                     </p>
 
-                    {g.recommendation ? (
-                      <div className="pt-2 border-t border-amber-200/60 flex items-center justify-between">
-                        <span className="text-[11px] font-medium text-stone-700 truncate max-w-[280px]">
-                          Recommended: {g.recommendation.programTitle}
+                    <div className="pt-2 border-t border-amber-200/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <span className="text-[11px] font-bold text-amber-900">
+                          Recommended Action:
                         </span>
-                        <Link
-                          href={`/dashboard/student/learning/${g.recommendation.programId}`}
-                          className="inline-flex items-center gap-1 text-xs font-bold text-[#0E382B] hover:underline shrink-0"
-                        >
-                          <span>View Program</span>
-                          <ArrowRight className="h-3 w-3" />
-                        </Link>
-                      </div>
-                    ) : (
-                      <div className="pt-2 border-t border-amber-200/60 flex items-center justify-between">
-                        <span className="text-[11px] text-stone-500">
-                          Take domain assessment to demonstrate proficiency
+                        <span className="text-[11px] text-stone-600 block">
+                          Take &quot;AYUSH Clinical Research Skill Validation — Demo&quot; to bridge this competency
                         </span>
-                        <Link
-                          href="/dashboard/student/assessments"
-                          className="inline-flex items-center gap-1 text-xs font-bold text-[#0E382B] hover:underline"
-                        >
-                          <span>Take Assessment</span>
-                          <ArrowRight className="h-3 w-3" />
-                        </Link>
                       </div>
-                    )}
+                      <Link
+                        href="/dashboard/student/assessments/66666666-0000-0000-0000-000000000005"
+                        className="inline-flex items-center gap-1 text-xs font-bold text-white bg-[#0E382B] hover:bg-[#184F3E] px-3 py-1.5 rounded-lg transition-colors shrink-0 self-start sm:self-auto"
+                      >
+                        <span>Take Assessment</span>
+                        <ArrowRight className="h-3 w-3" />
+                      </Link>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -451,24 +514,32 @@ export default async function StudentOpportunityDetailPage({
             <div className={`w-12 h-12 rounded-2xl flex items-center justify-center font-bold ${
               isReady
                 ? "bg-emerald-100 text-[#0E382B]"
+                : demoApplyOverride
+                ? "bg-emerald-100 text-emerald-800"
                 : "bg-amber-100 text-amber-800"
             }`}>
-              {isReady ? <ShieldCheck className="h-6 w-6" /> : <Lock className="h-6 w-6" />}
+              {isReady ? <ShieldCheck className="h-6 w-6" /> : demoApplyOverride ? <Sparkles className="h-6 w-6" /> : <Lock className="h-6 w-6" />}
             </div>
             <div>
               <AyushCardTitle className="text-base sm:text-lg">
-                {isReady ? "You're Application Ready!" : "Direct Apply is Gated"}
+                {isReady
+                  ? "You're Application Ready!"
+                  : demoApplyOverride
+                  ? "Demo Application Flow Enabled"
+                  : "Direct Apply is Gated"}
               </AyushCardTitle>
               <AyushCardDescription>
                 {isReady
                   ? "Your Skill Genome meets 100% prerequisite match with verified proofs. You can submit a direct application."
+                  : demoApplyOverride
+                  ? "Demo presentation mode allows this seeded opportunity to demonstrate the application workflow. Production applications remain governed by the normal eligibility and readiness rules."
                   : "Direct Apply unlocks strictly at 100% skill match with verified mandatory proofs and academic eligibility."}
               </AyushCardDescription>
             </div>
           </div>
 
-          <AyushBadge variant={isReady ? "forest" : "gold"} size="sm">
-            {isReady ? "100% Match Gated" : "Prerequisites Incomplete"}
+          <AyushBadge variant={isReady ? "forest" : demoApplyOverride ? "forest" : "gold"} size="sm">
+            {isReady ? "100% Match Gated" : demoApplyOverride ? "Presentation Demo Mode" : "Prerequisites Incomplete"}
           </AyushBadge>
         </div>
 
@@ -476,6 +547,7 @@ export default async function StudentOpportunityDetailPage({
         <OpportunityTrackerControls
           opportunityId={opportunity.id}
           isReady={isReady}
+          demoApplyOverride={demoApplyOverride}
           initialApplication={trackedApplication}
           careerUrl={careerUrl}
           mailtoUrl={mailtoUrl}

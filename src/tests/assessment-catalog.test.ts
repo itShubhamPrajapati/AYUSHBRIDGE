@@ -128,7 +128,7 @@ describe("Assessment Catalog & Foundation Hardening", () => {
 
     expect(result.success).toBe(true);
     expect(result.data).toBeDefined();
-    expect(result.data!.length).toBe(4);
+    expect(result.data!.length).toBe(CANONICAL_ASSESSMENTS.length);
 
     const first = result.data![0]!;
     expect(first.title).toBe("AYUSH Research Fundamentals");

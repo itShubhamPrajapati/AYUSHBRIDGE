@@ -12,7 +12,7 @@ import {
   MAX_RESUME_AI_CHUNKS,
   AI_CONFIG,
 } from "@/lib/ai/config";
-import type { ResumeAnalysisResult } from "@/lib/ai/schemas/resume";
+import type { RawAIResumeAnalysisResult } from "@/lib/ai/schemas/resume";
 
 // Mock Supabase server and client modules
 vi.mock("@/lib/supabase/server", () => ({
@@ -165,7 +165,7 @@ describe("Resume Preprocessing, Normalization & Long CV Chunking Engine", () => 
 
   describe("Deterministic Merge of Chunk Results", () => {
     it("merges candidate skills, picks highest proficiency & confidence, and combines evidence", () => {
-      const chunk1Result: ResumeAnalysisResult = {
+      const chunk1Result: RawAIResumeAnalysisResult = {
         candidate_skills: [
           {
             canonical_skill_id: "skill-1",
@@ -195,7 +195,7 @@ describe("Resume Preprocessing, Normalization & Long CV Chunking Engine", () => 
         unmapped_terms: ["Nadi Vigyan"],
       };
 
-      const chunk2Result: ResumeAnalysisResult = {
+      const chunk2Result: RawAIResumeAnalysisResult = {
         candidate_skills: [
           {
             canonical_skill_id: "skill-1", // Same skill in later section with higher proficiency
@@ -253,7 +253,7 @@ describe("Resume Preprocessing, Normalization & Long CV Chunking Engine", () => 
   describe("Resume Agent Execution Flow across Character Sizes", () => {
     it("processes a 10k character resume in 1 AI request", async () => {
       const { executeAIAnalysis } = await import("@/lib/ai/client");
-      const mockResult: ResumeAnalysisResult = {
+      const mockResult: RawAIResumeAnalysisResult = {
         candidate_skills: [],
         suggested_roles: [],
         experience_summary: "10k test",
@@ -271,7 +271,7 @@ describe("Resume Preprocessing, Normalization & Long CV Chunking Engine", () => 
 
     it("processes a 15k character resume in 1 AI request without throwing 15000 char error", async () => {
       const { executeAIAnalysis } = await import("@/lib/ai/client");
-      const mockResult: ResumeAnalysisResult = {
+      const mockResult: RawAIResumeAnalysisResult = {
         candidate_skills: [],
         suggested_roles: [],
         experience_summary: "15k test",
@@ -289,7 +289,7 @@ describe("Resume Preprocessing, Normalization & Long CV Chunking Engine", () => 
 
     it("processes a 20k character resume in 1 AI request within MAX_RESUME_ANALYSIS_CHARS (40k)", async () => {
       const { executeAIAnalysis } = await import("@/lib/ai/client");
-      const mockResult: ResumeAnalysisResult = {
+      const mockResult: RawAIResumeAnalysisResult = {
         candidate_skills: [],
         suggested_roles: [],
         experience_summary: "20k test",
@@ -307,7 +307,7 @@ describe("Resume Preprocessing, Normalization & Long CV Chunking Engine", () => 
 
     it("processes a 40k character resume in 1 AI request if within limit", async () => {
       const { executeAIAnalysis } = await import("@/lib/ai/client");
-      const mockResult: ResumeAnalysisResult = {
+      const mockResult: RawAIResumeAnalysisResult = {
         candidate_skills: [],
         suggested_roles: [],
         experience_summary: "40k test",
@@ -325,7 +325,7 @@ describe("Resume Preprocessing, Normalization & Long CV Chunking Engine", () => 
 
     it("processes a 45k character resume using chunked analysis (max 3 calls)", async () => {
       const { executeAIAnalysis } = await import("@/lib/ai/client");
-      const mockResult: ResumeAnalysisResult = {
+      const mockResult: RawAIResumeAnalysisResult = {
         candidate_skills: [],
         suggested_roles: [],
         experience_summary: "Chunk test",

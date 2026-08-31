@@ -534,14 +534,18 @@ export function SkillGenomeView({
                                 <span>Self-declared &bull; Not yet verified</span>
                               </div>
                             ) : (
-                              <div className="flex items-center gap-1 text-[#0E382B] font-semibold text-[10px]">
-                                <Sparkles className="h-3 w-3" />
+                              <div className="flex items-center gap-2 text-[#0E382B] font-semibold text-[10px] flex-wrap">
+                                <span className="capitalize px-1.5 py-0.5 rounded bg-emerald-100/80 text-[#0E382B] font-bold">
+                                  {s.level}
+                                </span>
                                 <span>{s.confidence_score}% Confidence</span>
+                                <span className="text-stone-400">&bull;</span>
+                                <span className="text-indigo-700 font-bold">{s.freshness_score || 100}% Fresh</span>
                               </div>
                             )}
 
-                            <div className="flex items-center gap-1 text-stone-400 text-[10px]">
-                              <span>{s.evidence.length} proofs</span>
+                            <div className="flex items-center gap-1 text-stone-400 text-[10px] shrink-0">
+                              <span>{s.evidence.length} proof{s.evidence.length === 1 ? "" : "s"}</span>
                             </div>
                           </div>
 
@@ -612,17 +616,29 @@ export function SkillGenomeView({
             </div>
 
             <div className="space-y-4 overflow-y-auto pt-4 text-xs">
-              <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-[#FAF7F0] border border-stone-200">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3.5 rounded-xl bg-[#FAF7F0] border border-stone-200">
+                <div>
+                  <div className="text-[10px] text-stone-400 uppercase font-bold">Demonstrated Score</div>
+                  <div className="text-base font-extrabold text-[#0E382B]">
+                    {selectedSkill.self_declared ? "Self-Declared" : `${selectedSkill.confidence_score}%`}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-stone-400 uppercase font-bold">Assigned Level</div>
+                  <div className="text-base font-bold text-stone-700 capitalize">
+                    {selectedSkill.level}
+                  </div>
+                </div>
                 <div>
                   <div className="text-[10px] text-stone-400 uppercase font-bold">Confidence Metric</div>
-                  <div className="text-base font-extrabold text-[#0E382B]">
+                  <div className="text-base font-extrabold text-emerald-700">
                     {selectedSkill.confidence_score}%
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-stone-400 uppercase font-bold">Proficiency Status</div>
-                  <div className="text-base font-bold text-stone-700 capitalize">
-                    {selectedSkill.level}
+                  <div className="text-[10px] text-stone-400 uppercase font-bold">Evidence Freshness</div>
+                  <div className="text-base font-extrabold text-indigo-700">
+                    {selectedSkill.freshness_score || 100}%
                   </div>
                 </div>
               </div>

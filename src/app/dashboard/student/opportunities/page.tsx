@@ -145,8 +145,6 @@ export default async function StudentOpportunitiesPage({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {opportunities.map((opp) => {
-            const matchScore = opp.match.matchScore;
-            const matchCoverage = opp.match.matchCoverage;
             const isEligible = opp.match.eligibility.eligible;
             const isReady = opp.match.applicationReady;
 
@@ -185,15 +183,15 @@ export default async function StudentOpportunitiesPage({
                     {/* Match Score */}
                     <div className="text-right">
                       <AyushBadge
-                        variant={matchScore >= 80 ? "forest" : matchScore >= 50 ? "gold" : "sage"}
+                        variant={opp.match.skillMatch >= 80 ? "forest" : opp.match.skillMatch >= 50 ? "gold" : "sage"}
                         size="md"
                         className="font-bold"
                       >
                         <Sparkles className="h-3 w-3 mr-0.5" />
-                        <span>{matchScore}% Match</span>
+                        <span>{opp.match.skillMatch}% Skill Match</span>
                       </AyushBadge>
                       <div className="text-[10px] text-stone-400 mt-0.5 font-medium">
-                        Coverage: {matchCoverage}%
+                        {opp.match.satisfiedSkills.length} of {opp.skills?.length || 0} met
                       </div>
                     </div>
                   </div>

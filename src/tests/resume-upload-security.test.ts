@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { extractTextFromResume } from "@/lib/ai/resume-extractor";
 import { analyzeResumeAction } from "@/lib/ai/actions";
 import type { Profile } from "@/types/domain";
+import type { ResumeIntelligenceResult } from "@/lib/ai/schemas/resume";
 import type { createClient as createServerClient } from "@/lib/supabase/server";
 
 // Mock auth and Supabase server modules
@@ -208,7 +209,7 @@ describe("Resume Direct Upload Architecture & Storage Security Invariants", () =
         unmapped_terms: [],
       };
 
-      vi.mocked(analyzeResumeWithAI).mockResolvedValueOnce(mockAIResult);
+      vi.mocked(analyzeResumeWithAI).mockResolvedValueOnce(mockAIResult as unknown as ResumeIntelligenceResult);
 
       const res = await analyzeResumeAction({
         storagePath: `${studentProfile.id}/1700000000_ananya_cv.txt`,

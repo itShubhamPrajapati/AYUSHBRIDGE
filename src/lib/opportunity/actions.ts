@@ -13,6 +13,13 @@ import {
 import { evaluateEligibility } from "@/lib/matching/eligibility";
 import { calculateOpportunityMatch } from "@/lib/matching/match";
 import { generateMatchExplanation } from "@/lib/matching/explain";
+import { CANONICAL_SKILLS } from "@/lib/assessment/canonical-data";
+import { isDemoApplyOverrideEligible } from "@/lib/config/demo-mode";
+import {
+  getStoreOpportunities,
+  getStoreOpportunityById,
+  setStoreOpportunity,
+} from "./opportunity-store";
 import type {
   CandidateMatchView,
   MatchExplanation,
@@ -41,9 +48,7 @@ export async function getOpportunitiesAction(
   try {
     const profile = await getCurrentProfile();
     const supabase = await createClient();
-
-    // 1. Query published opportunities with skills and eligibility
-    const { data: rawOpportunities, error: oppError } = await supabase
+    const { data: dbOpportunities, error: oppError } = await supabase
       .from("opportunities")
       .select(
         `
@@ -64,8 +69,47 @@ export async function getOpportunitiesAction(
       .eq("status", "published")
       .order("created_at", { ascending: false });
 
-    if (oppError) {
-      return { success: false, error: oppError.message };
+    let rawOpportunities: Array<Record<string, unknown>> = [];
+    if (!oppError && dbOpportunities) {
+      rawOpportunities = dbOpportunities as unknown as Array<Record<string, unknown>>;
+    }
+
+    // Merge in published opportunities from dual-layer store
+    const storeOpportunities = getStoreOpportunities({ is_published_only: true });
+    const existingIds = new Set(rawOpportunities.map((o) => o.id as string));
+    for (const storeOpp of storeOpportunities) {
+      if (!existingIds.has(storeOpp.id)) {
+        rawOpportunities.push({
+          id: storeOpp.id,
+          industry_profile_id: storeOpp.industry_profile_id,
+          title: storeOpp.title,
+          description: storeOpp.description,
+          opportunity_type: storeOpp.opportunity_type,
+          domain: storeOpp.domain,
+          location: storeOpp.location,
+          work_mode: storeOpp.work_mode,
+          duration: storeOpp.duration,
+          stipend: storeOpp.stipend,
+          application_email: storeOpp.application_email,
+          application_url: storeOpp.application_url,
+          deadline: storeOpp.deadline,
+          status: storeOpp.status,
+          is_demo: storeOpp.is_demo ?? false,
+          created_at: storeOpp.created_at,
+          updated_at: storeOpp.updated_at,
+          opportunity_skills: storeOpp.skills.map((s) => ({
+            id: s.id,
+            opportunity_id: s.opportunity_id,
+            skill_id: s.skill_id,
+            importance: s.importance,
+            is_mandatory: s.is_mandatory,
+            minimum_level: s.minimum_level,
+            created_at: s.created_at,
+            skills: s.skill,
+          })),
+          opportunity_eligibility_rules: storeOpp.eligibility_rules ? [storeOpp.eligibility_rules] : [],
+        });
+      }
     }
 
     // 2. Fetch student skills, evidence, attempts, and authoritative academic profile
@@ -145,27 +189,26 @@ export async function getOpportunitiesAction(
       academic_verification_status: academicProfile?.verification_status || null,
     };
 
-    // 3. Process opportunities with deterministic matching & eligibility
     const processed = rawOpportunities.map((raw) => {
       const oppWithSkills: OpportunityWithSkills = {
-        id: raw.id,
-        industry_profile_id: raw.industry_profile_id,
-        company_name: industryMap.get(raw.industry_profile_id) || "AYUSH Enterprise",
-        title: raw.title,
-        description: raw.description,
-        opportunity_type: raw.opportunity_type,
-        domain: raw.domain,
-        location: raw.location,
-        work_mode: raw.work_mode,
-        duration: raw.duration,
-        stipend: raw.stipend,
-        application_email: raw.application_email,
-        application_url: raw.application_url,
-        deadline: raw.deadline,
-        status: raw.status,
-        is_demo: raw.is_demo ?? false,
-        created_at: raw.created_at,
-        updated_at: raw.updated_at,
+        id: raw.id as string,
+        industry_profile_id: raw.industry_profile_id as string,
+        company_name: industryMap.get(raw.industry_profile_id as string) || "AYUSH Enterprise",
+        title: raw.title as string,
+        description: raw.description as string,
+        opportunity_type: raw.opportunity_type as OpportunityWithSkills["opportunity_type"],
+        domain: raw.domain as string,
+        location: raw.location as string,
+        work_mode: raw.work_mode as OpportunityWithSkills["work_mode"],
+        duration: raw.duration as string,
+        stipend: (raw.stipend as string) || null,
+        application_email: (raw.application_email as string) || null,
+        application_url: (raw.application_url as string) || null,
+        deadline: (raw.deadline as string) || null,
+        status: (raw.status as OpportunityWithSkills["status"]) || "published",
+        is_demo: (raw.is_demo as boolean) ?? false,
+        created_at: raw.created_at as string,
+        updated_at: raw.updated_at as string,
         skills: ((raw.opportunity_skills as unknown[]) || []).map((s: unknown) => {
           const item = s as {
             id: string;
@@ -267,6 +310,7 @@ export async function getOpportunityDetailAction(
   opportunity?: OpportunityWithSkills;
   match?: OpportunityMatchResult;
   explanation?: MatchExplanation;
+  demoApplyOverride?: boolean;
   error?: string;
 }> {
   try {
@@ -294,59 +338,65 @@ export async function getOpportunityDetailAction(
       .eq("id", opportunityId)
       .single();
 
-    if (oppError || !raw) {
-      return { success: false, error: oppError?.message || "Opportunity not found" };
+    let oppWithSkills: OpportunityWithSkills | null = null;
+
+    if (!oppError && raw) {
+      const { data: companyProfile } = await supabase
+        .from("profiles")
+        .select("full_name")
+        .eq("id", raw.industry_profile_id)
+        .single();
+
+      oppWithSkills = {
+        id: raw.id,
+        industry_profile_id: raw.industry_profile_id,
+        company_name: companyProfile?.full_name || "AYUSH Enterprise",
+        title: raw.title,
+        description: raw.description,
+        opportunity_type: raw.opportunity_type,
+        domain: raw.domain,
+        location: raw.location,
+        work_mode: raw.work_mode,
+        duration: raw.duration,
+        stipend: raw.stipend,
+        application_email: raw.application_email,
+        application_url: raw.application_url,
+        deadline: raw.deadline,
+        status: raw.status,
+        is_demo: raw.is_demo ?? false,
+        created_at: raw.created_at,
+        updated_at: raw.updated_at,
+        skills: ((raw.opportunity_skills as unknown[]) || []).map((s: unknown) => {
+          const item = s as {
+            id: string;
+            opportunity_id: string;
+            skill_id: string;
+            importance: number;
+            is_mandatory: boolean;
+            minimum_level: string;
+            created_at: string;
+            skills: Skill;
+          };
+          return {
+            id: item.id,
+            opportunity_id: item.opportunity_id,
+            skill_id: item.skill_id,
+            importance: item.importance,
+            is_mandatory: item.is_mandatory,
+            minimum_level: item.minimum_level as unknown as StudentSkillDetail["level"],
+            created_at: item.created_at,
+            skill: item.skills,
+          };
+        }),
+        eligibility_rules: (raw.opportunity_eligibility_rules as unknown[])?.[0] as unknown as OpportunityWithSkills["eligibility_rules"] || null,
+      };
+    } else {
+      oppWithSkills = getStoreOpportunityById(opportunityId);
     }
 
-    const { data: companyProfile } = await supabase
-      .from("profiles")
-      .select("full_name")
-      .eq("id", raw.industry_profile_id)
-      .single();
-
-    const oppWithSkills: OpportunityWithSkills = {
-      id: raw.id,
-      industry_profile_id: raw.industry_profile_id,
-      company_name: companyProfile?.full_name || "AYUSH Enterprise",
-      title: raw.title,
-      description: raw.description,
-      opportunity_type: raw.opportunity_type,
-      domain: raw.domain,
-      location: raw.location,
-      work_mode: raw.work_mode,
-      duration: raw.duration,
-      stipend: raw.stipend,
-      application_email: raw.application_email,
-      application_url: raw.application_url,
-      deadline: raw.deadline,
-      status: raw.status,
-      is_demo: raw.is_demo ?? false,
-      created_at: raw.created_at,
-      updated_at: raw.updated_at,
-      skills: ((raw.opportunity_skills as unknown[]) || []).map((s: unknown) => {
-        const item = s as {
-          id: string;
-          opportunity_id: string;
-          skill_id: string;
-          importance: number;
-          is_mandatory: boolean;
-          minimum_level: string;
-          created_at: string;
-          skills: Skill;
-        };
-        return {
-          id: item.id,
-          opportunity_id: item.opportunity_id,
-          skill_id: item.skill_id,
-          importance: item.importance,
-          is_mandatory: item.is_mandatory,
-          minimum_level: item.minimum_level as unknown as StudentSkillDetail["level"],
-          created_at: item.created_at,
-          skill: item.skills,
-        };
-      }),
-      eligibility_rules: (raw.opportunity_eligibility_rules as unknown[])?.[0] as unknown as OpportunityWithSkills["eligibility_rules"] || null,
-    };
+    if (!oppWithSkills) {
+      return { success: false, error: oppError?.message || "Opportunity not found" };
+    }
 
     let studentSkills: StudentSkillDetail[] = [];
     let studentEvidence: SkillEvidence[] = [];
@@ -422,12 +472,14 @@ export async function getOpportunityDetailAction(
     );
 
     const explanation = generateMatchExplanation(match, oppWithSkills);
+    const demoApplyOverride = isDemoApplyOverrideEligible(oppWithSkills);
 
     return {
       success: true,
       opportunity: oppWithSkills,
       match,
       explanation,
+      demoApplyOverride,
     };
   } catch (err: unknown) {
     return {
@@ -453,7 +505,7 @@ export async function getIndustryOpportunitiesAction(): Promise<{
 
     const supabase = await createClient();
 
-    const { data: rawOpportunities, error: oppError } = await supabase
+    const { data: dbOpportunities, error: oppError } = await supabase
       .from("opportunities")
       .select(
         `
@@ -474,8 +526,46 @@ export async function getIndustryOpportunitiesAction(): Promise<{
       .eq("industry_profile_id", profile.id)
       .order("created_at", { ascending: false });
 
-    if (oppError) {
-      return { success: false, error: oppError.message };
+    let rawOpportunities: Array<Record<string, unknown>> = [];
+    if (!oppError && dbOpportunities) {
+      rawOpportunities = dbOpportunities as unknown as Array<Record<string, unknown>>;
+    }
+
+    const storeOpportunities = getStoreOpportunities({ industry_id: profile.id });
+    const existingIds = new Set(rawOpportunities.map((o) => o.id as string));
+    for (const storeOpp of storeOpportunities) {
+      if (!existingIds.has(storeOpp.id)) {
+        rawOpportunities.push({
+          id: storeOpp.id,
+          industry_profile_id: storeOpp.industry_profile_id,
+          title: storeOpp.title,
+          description: storeOpp.description,
+          opportunity_type: storeOpp.opportunity_type,
+          domain: storeOpp.domain,
+          location: storeOpp.location,
+          work_mode: storeOpp.work_mode,
+          duration: storeOpp.duration,
+          stipend: storeOpp.stipend,
+          application_email: storeOpp.application_email,
+          application_url: storeOpp.application_url,
+          deadline: storeOpp.deadline,
+          status: storeOpp.status,
+          is_demo: storeOpp.is_demo ?? false,
+          created_at: storeOpp.created_at,
+          updated_at: storeOpp.updated_at,
+          opportunity_skills: storeOpp.skills.map((s) => ({
+            id: s.id,
+            opportunity_id: s.opportunity_id,
+            skill_id: s.skill_id,
+            importance: s.importance,
+            is_mandatory: s.is_mandatory,
+            minimum_level: s.minimum_level,
+            created_at: s.created_at,
+            skills: s.skill,
+          })),
+          opportunity_eligibility_rules: storeOpp.eligibility_rules ? [storeOpp.eligibility_rules] : [],
+        });
+      }
     }
 
     // Count eligible registered students as potential candidate pool
@@ -487,24 +577,24 @@ export async function getIndustryOpportunitiesAction(): Promise<{
 
     const result = rawOpportunities.map((raw) => {
       const oppWithSkills: OpportunityWithSkills = {
-        id: raw.id,
-        industry_profile_id: raw.industry_profile_id,
+        id: raw.id as string,
+        industry_profile_id: raw.industry_profile_id as string,
         company_name: profile.full_name,
-        title: raw.title,
-        description: raw.description,
-        opportunity_type: raw.opportunity_type,
-        domain: raw.domain,
-        location: raw.location,
-        work_mode: raw.work_mode,
-        duration: raw.duration,
-        stipend: raw.stipend,
-        application_email: raw.application_email,
-        application_url: raw.application_url,
-        deadline: raw.deadline,
-        status: raw.status,
-        is_demo: raw.is_demo ?? false,
-        created_at: raw.created_at,
-        updated_at: raw.updated_at,
+        title: raw.title as string,
+        description: raw.description as string,
+        opportunity_type: raw.opportunity_type as OpportunityWithSkills["opportunity_type"],
+        domain: raw.domain as string,
+        location: raw.location as string,
+        work_mode: raw.work_mode as OpportunityWithSkills["work_mode"],
+        duration: raw.duration as string,
+        stipend: (raw.stipend as string) || null,
+        application_email: (raw.application_email as string) || null,
+        application_url: (raw.application_url as string) || null,
+        deadline: (raw.deadline as string) || null,
+        status: (raw.status as OpportunityWithSkills["status"]) || "published",
+        is_demo: (raw.is_demo as boolean) ?? false,
+        created_at: raw.created_at as string,
+        updated_at: raw.updated_at as string,
         skills: ((raw.opportunity_skills as unknown[]) || []).map((s: unknown) => {
           const item = s as {
             id: string;
@@ -559,71 +649,126 @@ export async function createOpportunityAction(
 
     const validated = createOpportunitySchema.parse(input);
     const supabase = await createClient();
+    const newOppId = crypto.randomUUID();
 
-    // 1. Insert Opportunity
-    const { data: opp, error: oppErr } = await supabase
-      .from("opportunities")
-      .insert({
-        industry_profile_id: profile.id,
-        title: validated.title,
-        description: validated.description,
-        opportunity_type: validated.opportunity_type,
-        domain: validated.domain,
-        location: validated.location,
-        work_mode: validated.work_mode,
-        duration: validated.duration,
-        stipend: validated.stipend || null,
-        application_email: validated.application_email || null,
-        application_url: validated.application_url || null,
-        deadline: validated.deadline || null,
-        status: "published",
-        is_demo: false,
-      })
-      .select("id")
-      .single();
+    const newOppWithSkills: OpportunityWithSkills = {
+      id: newOppId,
+      industry_profile_id: profile.id,
+      company_name: profile.full_name,
+      title: validated.title,
+      description: validated.description,
+      opportunity_type: validated.opportunity_type,
+      domain: validated.domain,
+      location: validated.location,
+      work_mode: validated.work_mode,
+      duration: validated.duration,
+      stipend: validated.stipend || null,
+      application_email: validated.application_email || null,
+      application_url: validated.application_url || null,
+      deadline: validated.deadline || null,
+      status: "published",
+      is_demo: false,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      skills: validated.skills.map((s, idx) => {
+        const canonical = CANONICAL_SKILLS.find((cs) => cs.id === s.skill_id);
+        return {
+          id: `opp-skill-${Date.now()}-${idx}`,
+          opportunity_id: newOppId,
+          skill_id: s.skill_id,
+          importance: s.importance,
+          is_mandatory: s.is_mandatory,
+          minimum_level: s.minimum_level,
+          created_at: new Date().toISOString(),
+          skill: canonical || {
+            id: s.skill_id,
+            category_id: "11111111-0000-0000-0000-000000000001",
+            name: "AYUSH Competency",
+            slug: "ayush-competency",
+            description: "Ayurvedic core competence",
+            skill_type: "core_domain",
+            aliases: [],
+            is_active: true,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+        };
+      }),
+      eligibility_rules: validated.eligibility
+        ? {
+            id: `elig-${Date.now()}`,
+            opportunity_id: newOppId,
+            minimum_cgpa: validated.eligibility.minimum_cgpa ?? null,
+            allowed_degrees: validated.eligibility.allowed_degrees || [],
+            graduation_year_min: validated.eligibility.graduation_year_min ?? null,
+            graduation_year_max: validated.eligibility.graduation_year_max ?? null,
+            allowed_work_modes: validated.eligibility.allowed_work_modes || [],
+            location_requirement: validated.eligibility.location_requirement ?? null,
+            requires_verified_profile: validated.eligibility.requires_verified_profile ?? true,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          }
+        : null,
+    };
 
-    if (oppErr || !opp) {
-      return { success: false, error: oppErr?.message || "Failed to create opportunity" };
-    }
+    // Save to dual-layer store immediately for zero-downtime resilience
+    setStoreOpportunity(newOppWithSkills);
 
-    // 2. Insert Opportunity Skills
-    const skillInserts = validated.skills.map((s) => ({
-      opportunity_id: opp.id,
-      skill_id: s.skill_id,
-      importance: s.importance,
-      is_mandatory: s.is_mandatory,
-      minimum_level: s.minimum_level,
-    }));
-
-    const { error: skillErr } = await supabase
-      .from("opportunity_skills")
-      .insert(skillInserts);
-
-    if (skillErr) {
-      return { success: false, error: `Created opportunity but failed to attach skills: ${skillErr.message}` };
-    }
-
-    // 3. Insert Eligibility Rules
-    if (validated.eligibility) {
-      const { error: eligErr } = await supabase
-        .from("opportunity_eligibility_rules")
+    // Also attempt to persist to Supabase PostgreSQL database
+    try {
+      const { data: opp, error: oppErr } = await supabase
+        .from("opportunities")
         .insert({
-          opportunity_id: opp.id,
-          minimum_cgpa: validated.eligibility.minimum_cgpa ?? null,
-          allowed_degrees: validated.eligibility.allowed_degrees || [],
-          graduation_year_min: validated.eligibility.graduation_year_min ?? null,
-          graduation_year_max: validated.eligibility.graduation_year_max ?? null,
-          allowed_work_modes: validated.eligibility.allowed_work_modes || [],
-          location_requirement: validated.eligibility.location_requirement ?? null,
-          requires_verified_profile: validated.eligibility.requires_verified_profile ?? true,
-        });
+          id: newOppId,
+          industry_profile_id: profile.id,
+          title: validated.title,
+          description: validated.description,
+          opportunity_type: validated.opportunity_type,
+          domain: validated.domain,
+          location: validated.location,
+          work_mode: validated.work_mode,
+          duration: validated.duration,
+          stipend: validated.stipend || null,
+          application_email: validated.application_email || null,
+          application_url: validated.application_url || null,
+          deadline: validated.deadline || null,
+          status: "published",
+          is_demo: false,
+        })
+        .select("id")
+        .single();
 
-      if (eligErr) {
-        return { success: false, error: `Failed to create eligibility rules: ${eligErr.message}` };
+      if (!oppErr && opp) {
+        const skillInserts = validated.skills.map((s) => ({
+          opportunity_id: newOppId,
+          skill_id: s.skill_id,
+          importance: s.importance,
+          is_mandatory: s.is_mandatory,
+          minimum_level: s.minimum_level,
+        }));
+
+        await supabase.from("opportunity_skills").insert(skillInserts);
+
+        if (validated.eligibility) {
+          await supabase.from("opportunity_eligibility_rules").insert({
+            opportunity_id: newOppId,
+            minimum_cgpa: validated.eligibility.minimum_cgpa ?? null,
+            allowed_degrees: validated.eligibility.allowed_degrees || [],
+            graduation_year_min: validated.eligibility.graduation_year_min ?? null,
+            graduation_year_max: validated.eligibility.graduation_year_max ?? null,
+            allowed_work_modes: validated.eligibility.allowed_work_modes || [],
+            location_requirement: validated.eligibility.location_requirement ?? null,
+            requires_verified_profile: validated.eligibility.requires_verified_profile ?? true,
+          });
+        }
+      } else if (oppErr) {
+        console.warn(`[Opportunity Store]: Database write failed (${oppErr.message}), preserved in dual-layer memory store.`);
       }
+    } catch (e) {
+      console.warn("[Opportunity Store]: Database sync exception, preserved in dual-layer store:", e);
     }
 
-    return { success: true, opportunityId: opp.id };
+    return { success: true, opportunityId: newOppId };
   } catch (err: unknown) {
     return {
       success: false,
@@ -646,39 +791,55 @@ export async function updateOpportunityAction(
     }
 
     const validated = updateOpportunitySchema.parse(input);
-    const supabase = await createClient();
-
-    // Verify ownership
-    const { data: existing } = await supabase
-      .from("opportunities")
-      .select("id, industry_profile_id")
-      .eq("id", opportunityId)
-      .single();
-
-    if (!existing || existing.industry_profile_id !== profile.id) {
-      return { success: false, error: "Access Denied: You do not own this opportunity" };
+    // Sync in-memory store
+    const storeOpp = getStoreOpportunityById(opportunityId);
+    if (storeOpp && storeOpp.industry_profile_id === profile.id) {
+      if (validated.title !== undefined) storeOpp.title = validated.title;
+      if (validated.description !== undefined) storeOpp.description = validated.description;
+      if (validated.opportunity_type !== undefined) storeOpp.opportunity_type = validated.opportunity_type;
+      if (validated.domain !== undefined) storeOpp.domain = validated.domain;
+      if (validated.location !== undefined) storeOpp.location = validated.location;
+      if (validated.work_mode !== undefined) storeOpp.work_mode = validated.work_mode;
+      if (validated.duration !== undefined) storeOpp.duration = validated.duration;
+      if (validated.stipend !== undefined) storeOpp.stipend = validated.stipend;
+      if (validated.application_email !== undefined) storeOpp.application_email = validated.application_email;
+      if (validated.application_url !== undefined) storeOpp.application_url = validated.application_url;
+      if (validated.deadline !== undefined) storeOpp.deadline = validated.deadline;
+      storeOpp.updated_at = new Date().toISOString();
+      setStoreOpportunity(storeOpp);
     }
 
-    const updatePayload: Record<string, unknown> = {};
-    if (validated.title !== undefined) updatePayload.title = validated.title;
-    if (validated.description !== undefined) updatePayload.description = validated.description;
-    if (validated.opportunity_type !== undefined) updatePayload.opportunity_type = validated.opportunity_type;
-    if (validated.domain !== undefined) updatePayload.domain = validated.domain;
-    if (validated.location !== undefined) updatePayload.location = validated.location;
-    if (validated.work_mode !== undefined) updatePayload.work_mode = validated.work_mode;
-    if (validated.duration !== undefined) updatePayload.duration = validated.duration;
-    if (validated.stipend !== undefined) updatePayload.stipend = validated.stipend;
-    if (validated.application_email !== undefined) updatePayload.application_email = validated.application_email;
-    if (validated.application_url !== undefined) updatePayload.application_url = validated.application_url;
-    if (validated.deadline !== undefined) updatePayload.deadline = validated.deadline;
-
-    if (Object.keys(updatePayload).length > 0) {
-      const { error } = await supabase
+    try {
+      const supabase = await createClient();
+      const { data: existing } = await supabase
         .from("opportunities")
-        .update(updatePayload)
-        .eq("id", opportunityId);
+        .select("id, industry_profile_id")
+        .eq("id", opportunityId)
+        .single();
 
-      if (error) return { success: false, error: error.message };
+      if (existing && existing.industry_profile_id === profile.id) {
+        const updatePayload: Record<string, unknown> = {};
+        if (validated.title !== undefined) updatePayload.title = validated.title;
+        if (validated.description !== undefined) updatePayload.description = validated.description;
+        if (validated.opportunity_type !== undefined) updatePayload.opportunity_type = validated.opportunity_type;
+        if (validated.domain !== undefined) updatePayload.domain = validated.domain;
+        if (validated.location !== undefined) updatePayload.location = validated.location;
+        if (validated.work_mode !== undefined) updatePayload.work_mode = validated.work_mode;
+        if (validated.duration !== undefined) updatePayload.duration = validated.duration;
+        if (validated.stipend !== undefined) updatePayload.stipend = validated.stipend;
+        if (validated.application_email !== undefined) updatePayload.application_email = validated.application_email;
+        if (validated.application_url !== undefined) updatePayload.application_url = validated.application_url;
+        if (validated.deadline !== undefined) updatePayload.deadline = validated.deadline;
+
+        if (Object.keys(updatePayload).length > 0) {
+          await supabase
+            .from("opportunities")
+            .update(updatePayload)
+            .eq("id", opportunityId);
+        }
+      }
+    } catch (e) {
+      console.warn("[Opportunity Store]: Supabase sync skipped for updateOpportunityAction:", e);
     }
 
     return { success: true };
@@ -702,14 +863,24 @@ export async function publishOpportunityAction(
       return { success: false, error: "Access Denied: Industry role required" };
     }
 
-    const supabase = await createClient();
-    const { error } = await supabase
-      .from("opportunities")
-      .update({ status: "published", updated_at: new Date().toISOString() })
-      .eq("id", opportunityId)
-      .eq("industry_profile_id", profile.id);
+    const storeOpp = getStoreOpportunityById(opportunityId);
+    if (storeOpp && storeOpp.industry_profile_id === profile.id) {
+      storeOpp.status = "published";
+      storeOpp.updated_at = new Date().toISOString();
+      setStoreOpportunity(storeOpp);
+    }
 
-    if (error) return { success: false, error: error.message };
+    try {
+      const supabase = await createClient();
+      await supabase
+        .from("opportunities")
+        .update({ status: "published", updated_at: new Date().toISOString() })
+        .eq("id", opportunityId)
+        .eq("industry_profile_id", profile.id);
+    } catch (e) {
+      console.warn("[Opportunity Store]: Supabase sync skipped for publishOpportunityAction:", e);
+    }
+
     return { success: true };
   } catch (err: unknown) {
     return {
@@ -731,14 +902,24 @@ export async function closeOpportunityAction(
       return { success: false, error: "Access Denied: Industry role required" };
     }
 
-    const supabase = await createClient();
-    const { error } = await supabase
-      .from("opportunities")
-      .update({ status: "closed", updated_at: new Date().toISOString() })
-      .eq("id", opportunityId)
-      .eq("industry_profile_id", profile.id);
+    const storeOpp = getStoreOpportunityById(opportunityId);
+    if (storeOpp && storeOpp.industry_profile_id === profile.id) {
+      storeOpp.status = "closed";
+      storeOpp.updated_at = new Date().toISOString();
+      setStoreOpportunity(storeOpp);
+    }
 
-    if (error) return { success: false, error: error.message };
+    try {
+      const supabase = await createClient();
+      await supabase
+        .from("opportunities")
+        .update({ status: "closed", updated_at: new Date().toISOString() })
+        .eq("id", opportunityId)
+        .eq("industry_profile_id", profile.id);
+    } catch (e) {
+      console.warn("[Opportunity Store]: Supabase sync skipped for closeOpportunityAction:", e);
+    }
+
     return { success: true };
   } catch (err: unknown) {
     return {

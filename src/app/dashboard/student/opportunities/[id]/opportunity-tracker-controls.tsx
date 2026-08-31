@@ -24,6 +24,7 @@ import type { StudentApplication } from "@/types/domain";
 interface OpportunityTrackerControlsProps {
   opportunityId: string;
   isReady: boolean;
+  demoApplyOverride?: boolean;
   initialApplication: StudentApplication | null;
   careerUrl: string | null;
   mailtoUrl: string | null;
@@ -32,6 +33,7 @@ interface OpportunityTrackerControlsProps {
 export function OpportunityTrackerControls({
   opportunityId,
   isReady,
+  demoApplyOverride,
   initialApplication,
   mailtoUrl,
 }: OpportunityTrackerControlsProps) {
@@ -223,6 +225,16 @@ export function OpportunityTrackerControls({
             className="w-full sm:w-auto bg-[#0E382B] hover:bg-[#184F3E] text-white font-semibold text-xs h-10 px-6 shadow-xs gap-1.5"
           >
             <span>{isAppliedOrBeyond ? "Re-Launch Direct Apply" : "Direct Apply"}</span>
+            {mailtoUrl ? <Mail className="h-3.5 w-3.5" /> : <ExternalLink className="h-3.5 w-3.5" />}
+          </Button>
+        ) : demoApplyOverride ? (
+          <Button
+            size="sm"
+            onClick={handleInitiate}
+            disabled={isInitiating}
+            className="w-full sm:w-auto bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs h-10 px-6 shadow-xs gap-1.5"
+          >
+            <span>{isAppliedOrBeyond ? "Re-Launch Demo Application" : "Apply Now — Demo"}</span>
             {mailtoUrl ? <Mail className="h-3.5 w-3.5" /> : <ExternalLink className="h-3.5 w-3.5" />}
           </Button>
         ) : (

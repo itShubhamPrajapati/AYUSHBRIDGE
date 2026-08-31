@@ -433,6 +433,7 @@ export interface LearningProgram {
   updated_at: string;
   company_name?: string;
   enrolled_count?: number;
+  is_demo?: boolean;
 }
 
 export interface LearningProgramSkill {

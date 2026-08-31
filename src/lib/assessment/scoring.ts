@@ -22,15 +22,88 @@ export interface SkillScoreSummary {
   questions_count: number;
 }
 
-interface AnswerValuePayload {
+export interface AnswerValuePayload {
   option_id?: string;
   option_ids?: string[];
+  [key: string]: unknown;
 }
 
-interface CorrectAnswerPayload {
+export interface CorrectAnswerPayload {
   option_id?: string;
   option_ids?: string[];
   option_points?: Record<string, number>;
+  [key: string]: unknown;
+}
+
+/**
+ * Normalizes single option ID from diverse payload structures.
+ */
+export function extractSelectedOptionId(val: unknown): string | null {
+  if (!val) return null;
+  if (typeof val === "string") return val.trim();
+  if (typeof val === "object") {
+    const obj = val as Record<string, unknown>;
+    if (typeof obj.option_id === "string") return obj.option_id.trim();
+    if (typeof obj.optionId === "string") return obj.optionId.trim();
+    if (typeof obj.selected === "string") return obj.selected.trim();
+    if (typeof obj.id === "string") return obj.id.trim();
+    if (Array.isArray(obj.option_ids) && obj.option_ids.length > 0 && typeof obj.option_ids[0] === "string") {
+      return obj.option_ids[0].trim();
+    }
+    if (Array.isArray(obj.optionIds) && obj.optionIds.length > 0 && typeof obj.optionIds[0] === "string") {
+      return obj.optionIds[0].trim();
+    }
+  }
+  return null;
+}
+
+/**
+ * Normalizes multiple option IDs from diverse payload structures.
+ */
+export function extractSelectedOptionIds(val: unknown): string[] {
+  if (!val) return [];
+  if (Array.isArray(val)) {
+    return val.filter((item): item is string => typeof item === "string").map((s) => s.trim());
+  }
+  if (typeof val === "string") {
+    return [val.trim()];
+  }
+  if (typeof val === "object") {
+    const obj = val as Record<string, unknown>;
+    if (Array.isArray(obj.option_ids)) {
+      return obj.option_ids.filter((item): item is string => typeof item === "string").map((s) => s.trim());
+    }
+    if (Array.isArray(obj.optionIds)) {
+      return obj.optionIds.filter((item): item is string => typeof item === "string").map((s) => s.trim());
+    }
+    if (Array.isArray(obj.selected)) {
+      return obj.selected.filter((item): item is string => typeof item === "string").map((s) => s.trim());
+    }
+    if (typeof obj.option_id === "string") {
+      return [obj.option_id.trim()];
+    }
+    if (typeof obj.optionId === "string") {
+      return [obj.optionId.trim()];
+    }
+  }
+  return [];
+}
+
+/**
+ * Normalizes scenario option points rubric map from diverse payload structures.
+ */
+export function extractScenarioOptionPoints(val: unknown): Record<string, number> {
+  if (!val || typeof val !== "object") return {};
+  const obj = val as Record<string, unknown>;
+  const rawPoints = (obj.option_points || obj.optionPoints || obj) as Record<string, unknown>;
+  const result: Record<string, number> = {};
+  for (const [k, v] of Object.entries(rawPoints)) {
+    const num = Number(v);
+    if (!Number.isNaN(num)) {
+      result[k.trim()] = num;
+    }
+  }
+  return result;
 }
 
 /**
@@ -38,11 +111,11 @@ interface CorrectAnswerPayload {
  */
 export function evaluateAnswer(
   question: AssessmentQuestion,
-  answerValue: AnswerValuePayload | null | undefined
+  answerValue: unknown
 ): EvaluatedAnswerResult {
   const points = question.points;
   const questionType = question.question_type;
-  const correctAnswer = (question.correct_answer as CorrectAnswerPayload) || {};
+  const correctAnswer = question.correct_answer;
 
   if (!answerValue) {
     return {
@@ -55,9 +128,9 @@ export function evaluateAnswer(
 
   // 1. Single Choice Question Evaluation
   if (questionType === "single_choice") {
-    const selected = answerValue.option_id?.trim();
-    const correct = correctAnswer.option_id?.trim();
-    const isCorrect = Boolean(selected && correct && selected === correct);
+    const selected = extractSelectedOptionId(answerValue);
+    const correct = extractSelectedOptionId(correctAnswer);
+    const isCorrect = Boolean(selected && correct && selected.toLowerCase() === correct.toLowerCase());
 
     return {
       question_id: question.id,
@@ -69,13 +142,14 @@ export function evaluateAnswer(
 
   // 2. Multiple Choice Question Evaluation (Exact Set Comparison)
   if (questionType === "multiple_choice") {
-    const selectedSet = new Set(answerValue.option_ids || []);
-    const correctArray = correctAnswer.option_ids || [];
-    const correctSet = new Set(correctArray);
+    const selectedList = extractSelectedOptionIds(answerValue).map((s) => s.toLowerCase());
+    const correctList = extractSelectedOptionIds(correctAnswer).map((s) => s.toLowerCase());
+    const selectedSet = new Set(selectedList);
+    const correctSet = new Set(correctList);
 
     let isCorrect = false;
     if (selectedSet.size === correctSet.size && selectedSet.size > 0) {
-      isCorrect = correctArray.every((opt) => selectedSet.has(opt));
+      isCorrect = correctList.every((opt) => selectedSet.has(opt));
     }
 
     return {
@@ -88,11 +162,17 @@ export function evaluateAnswer(
 
   // 3. Scenario Question Evaluation (Deterministic Weighted Rubric)
   if (questionType === "scenario") {
-    const selected = answerValue.option_id?.trim();
-    const optionPoints = correctAnswer.option_points || {};
-    const awarded = selected && selected in optionPoints ? Number(optionPoints[selected]) : 0;
+    const selected = extractSelectedOptionId(answerValue);
+    const rubric = extractScenarioOptionPoints(correctAnswer);
+    let awarded = 0;
+    if (selected) {
+      const matchingKey = Object.keys(rubric).find((k) => k.toLowerCase() === selected.toLowerCase());
+      if (matchingKey !== undefined) {
+        awarded = rubric[matchingKey]!;
+      }
+    }
     const cappedAwarded = Math.min(Math.max(0, awarded), points);
-    const isCorrect = cappedAwarded === points;
+    const isCorrect = cappedAwarded === points && points > 0;
 
     return {
       question_id: question.id,
@@ -115,7 +195,7 @@ export function evaluateAnswer(
  */
 export function calculateAttemptScore(
   questions: AssessmentQuestion[],
-  answersMap: Record<string, AnswerValuePayload>
+  answersMap: Record<string, unknown>
 ): AttemptScoreSummary {
   const evaluatedAnswers: EvaluatedAnswerResult[] = [];
   let totalScore = 0;

@@ -20,6 +20,7 @@ import {
   enrollInProgramAction,
   updateEnrollmentProgressAction,
   completeEnrollmentAction,
+  completeDemoLearningProgramAction,
   requestEvidenceVerificationAction,
 } from "@/lib/learning/actions";
 import type {
@@ -53,6 +54,13 @@ export function ProgramDetailView({
     initialEnrollment?.student_notes || ""
   );
   const [feedback, setFeedback] = React.useState<{ text: string; type: "success" | "error" } | null>(null);
+
+  const isDemoProgram = Boolean(
+    program.is_demo ||
+    program.id.startsWith("88888888-") ||
+    program.title.includes("Systematic Literature Review") ||
+    program.title.includes("Demo")
+  );
 
   // Handle Enrollment
   const handleEnroll = async () => {
@@ -124,6 +132,32 @@ export function ProgramDetailView({
       }
     } catch {
       setFeedback({ text: "Error recording completion.", type: "error" });
+    } finally {
+      setIsCompleting(false);
+    }
+  };
+
+  // Handle Controlled Demo Completion & Skill Evidence Generation (SIH 26044)
+  const handleCompleteDemoModule = async () => {
+    if (!enrollment) return;
+    setIsCompleting(true);
+    setFeedback(null);
+    try {
+      const res = await completeDemoLearningProgramAction({
+        enrollment_id: enrollment.id,
+      });
+      if (res.success && res.enrollment) {
+        setEnrollment(res.enrollment);
+        setProgressValue(100);
+        setFeedback({
+          text: "Demo Module Completed! Verified Learning Evidence generated & Skill Genome updated.",
+          type: "success",
+        });
+      } else {
+        setFeedback({ text: res.error || "Failed to complete demo module.", type: "error" });
+      }
+    } catch {
+      setFeedback({ text: "Error executing demo completion.", type: "error" });
     } finally {
       setIsCompleting(false);
     }
@@ -416,6 +450,28 @@ export function ProgramDetailView({
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         <span>{isCompleting ? "Recording..." : "Confirm Program Completion"}</span>
                       </Button>
+                    )}
+
+                    {/* SIH Demonstration Module Fast-Track Completion Box */}
+                    {isDemoProgram && (
+                      <div className="mt-3 p-3.5 rounded-lg border border-emerald-200 bg-emerald-50/70 space-y-2.5">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-900">
+                          <Sparkles className="h-4 w-4 text-emerald-700" />
+                          <span>SIH Demo Module Fast-Track</span>
+                        </div>
+                        <p className="text-[11px] text-emerald-800 leading-snug">
+                          Complete this demo learning module to generate verified skill evidence and update your Skill Genome for the demo opportunity.
+                        </p>
+                        <Button
+                          size="sm"
+                          onClick={handleCompleteDemoModule}
+                          disabled={isCompleting}
+                          className="w-full bg-[#0E382B] hover:bg-[#184F3E] text-white font-bold text-xs h-9 shadow-xs gap-1.5"
+                        >
+                          <ShieldCheck className="h-4 w-4 text-emerald-300" />
+                          <span>{isCompleting ? "Verifying..." : "Complete Demo Learning Module"}</span>
+                        </Button>
+                      </div>
                     )}
                   </div>
                 )}
